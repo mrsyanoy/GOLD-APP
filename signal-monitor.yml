@@ -1,0 +1,34 @@
+name: XAU 24/7 Native Web Push Monitor
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    inputs:
+      force_test:
+        description: 'Hantar notifikasi push ujian terus ke aplikasi telefon/PC walaupun status WAIT'
+        required: false
+        default: 'true'
+        type: boolean
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install web-push
+        run: npm install --no-save web-push
+      - name: Run XAU Confluence M15 Native Push Monitor
+        env:
+          VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT || 'mailto:alerts@xauconfluencedesk.local' }}
+          WEB_PUSH_SUBSCRIPTION: ${{ secrets.WEB_PUSH_SUBSCRIPTION }}
+          CONFLUENCE_THRESHOLD: '60'
+          FORCE_TEST: ${{ github.event.inputs.force_test || 'false' }}
+        run: node scripts/check-signals.mjs
