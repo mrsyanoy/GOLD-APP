@@ -260,24 +260,34 @@ async function main() {
 
   if (triggered || FORCE_TEST) {
     const grade = score >= 80 ? 'A+' : score >= 68 ? 'A' : 'B+';
-  const dirLabel = status === 'WAIT' ? 'TEST SELL' : status;
-  const isBuyDir = dirLabel === 'BUY';
-  const refZone = isBuyDir ? nearestBuy : nearestSell;
-  const zRange = refZone ? `${refZone.low.toFixed(2)}-${refZone.high.toFixed(2)}` : `${price.toFixed(2)}`;
-  const zKind = refZone ? refZone.type : (isBuyDir ? 'SnR Support' : 'SBR S->R');
-  const whyText = isBuyDir
-    ? `Sebab BUY: Harga menolak zon sokongan ${zKind} (${zRange}) + trend M15/H1 menyokong.`
-    : `Sebab SELL: Harga menolak zon rintangan ${zKind} (${zRange}) + struktur M15/H1 menyokong.`;
-  const entry = refZone ? (isBuyDir ? refZone.high : refZone.low) : price;
-  const sl = isBuyDir ? entry - SL_PIPS * USD_PER_PIP : entry + SL_PIPS * USD_PER_PIP;
-  const tp1 = isBuyDir ? entry + TP1_PIPS * USD_PER_PIP : entry - TP1_PIPS * USD_PER_PIP;
-  const tp2 = isBuyDir ? entry + TP2_PIPS * USD_PER_PIP : entry - TP2_PIPS * USD_PER_PIP;
-  const tp3 = isBuyDir ? entry + TP3_PIPS * USD_PER_PIP : entry - TP3_PIPS * USD_PER_PIP;
+    const dirLabel = status === 'WAIT' ? 'TEST SELL' : status;
+    const isBuyDir = dirLabel === 'BUY';
+    const findNearestBySide = (targetSide) => {
+      let best = null;
+      let bestDist = Infinity;
+      for (const z of zones) {
+        if (z.side !== targetSide) continue;
+        const d = spot < z.priceLow ? z.priceLow - spot : spot > z.priceHigh ? spot - z.priceHigh : 0;
+        if (d < bestDist) {
+          bestDist = d;
+          best = z;
+        }
+      }
+      return best;
+    };
+    const nearestBuy = findNearestBySide('BUY');
+    const nearestSell = findNearestBySide('SELL');
+    const refZone = (isBuyDir ? nearestBuy : nearestSell) || nearestZone;
+    const zRange = refZone ? `${refZone.priceLow.toFixed(2)}-${refZone.priceHigh.toFixed(2)}` : `${spot.toFixed(2)}`;
+    const zKind = refZone ? refZone.type : (isBuyDir ? 'SnR Support' : 'SBR S->R');
+    const entry = refZone ? (isBuyDir ? refZone.priceHigh : refZone.priceLow) : spot;
+    const notifSl = isBuyDir ? entry - SL_PIPS * USD_PER_PIP : entry + SL_PIPS * USD_PER_PIP;
+    const notifTp2 = isBuyDir ? entry + TP2_PIPS * USD_PER_PIP : entry - TP2_PIPS * USD_PER_PIP;
 
-  const cleanDir = dirLabel.replace('TEST ', '');
-  const title = `GOLD ${cleanDir} NOW [${grade}]`;
-  const body = `ZONE: ${zRange.replace('-', ' - ')}\nSL: ${sl.toFixed(2)}\nTP: ${tp2.toFixed(2)}\n${zKind} (M15 Reject)`;
-  await sendNotifications(title, body);
+    const cleanDir = dirLabel.replace('TEST ', '');
+    const title = `GOLD ${cleanDir} NOW [${grade}]`;
+    const body = `ZONE: ${zRange.replace('-', ' - ')}\nSL: ${notifSl.toFixed(2)}\nTP: ${notifTp2.toFixed(2)}\n${zKind} (M15 Reject)`;
+    await sendNotifications(title, body);
   }
 }
 
