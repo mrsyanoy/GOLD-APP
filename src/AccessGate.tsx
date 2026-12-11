@@ -1,0 +1,967 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Ban,
+  CalendarPlus,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  KeyRound,
+  Lock,
+  LogOut,
+  Plus,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+  Smartphone,
+  Trash2,
+  Unlock,
+  X,
+} from 'lucide-react';
+
+export const ACCESS_API_BASE = 'https://flat-art-7e0c.mohamadsyafiqrozi1103.workers.dev';
+
+const STORAGE_ACCESS_KEY = 'xau_cd_srv_access_key';
+const STORAGE_ACCESS_META = 'xau_cd_srv_access_meta';
+const STORAGE_ADMIN_KEY = 'xau_cd_srv_admin_key';
+const STORAGE_DEVICE_ID = 'xau_cd_srv_device_id';
+
+interface KeyRecord {
+  key: string;
+  label: string;
+  durationDays: number;
+  lockDevice: boolean;
+  deviceId: string | null;
+  createdAt: number;
+  activatedAt: number | null;
+  expiresAt: number | null;
+  revoked: boolean;
+  status: 'UNUSED' | 'ACTIVE' | 'EXPIRED' | 'REVOKED';
+  remainingDays: number;
+  remainingHours: number;
+}
+
+type AuthRole = 'none' | 'user' | 'admin';
+
+function lsGet(k: string): string {
+  try {
+    return window.localStorage.getItem(k) || '';
+  } catch {
+    return '';
+  }
+}
+
+function lsSet(k: string, v: string): void {
+  try {
+    window.localStorage.setItem(k, v);
+  } catch {
+    // ignore storage quota / private mode errors
+  }
+}
+
+function lsRemove(k: string): void {
+  try {
+    window.localStorage.removeItem(k);
+  } catch {
+    // ignore
+  }
+}
+
+function getOrCreateDeviceId(): string {
+  const existing = lsGet(STORAGE_DEVICE_ID);
+  if (existing && existing.length >= 12) return existing;
+  let generated = '';
+  try {
+    const arr = new Uint8Array(12);
+    window.crypto.getRandomValues(arr);
+    generated = 'DEV-' + Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    generated = 'DEV-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+  lsSet(STORAGE_DEVICE_ID, generated);
+  return generated;
+}
+
+function formatMytDate(ms: number | null | undefined): string {
+  if (!ms || !Number.isFinite(ms)) return '—';
+  const d = new Date(ms + 8 * 3600 * 1000);
+  const pad = (v: number) => String(v).padStart(2, '0');
+  const months = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ogo', 'Sep', 'Okt', 'Nov', 'Dis'];
+  return `${pad(d.getUTCDate())} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} MYT`;
+}
+
+function formatRemainingShort(expiresAt: number | null | undefined): string {
+  if (!expiresAt) return 'Aktif';
+  const diff = expiresAt - Date.now();
+  if (diff <= 0) return 'Tamat Tempoh';
+  const days = Math.floor(diff / (24 * 3600 * 1000));
+  const hours = Math.floor((diff % (24 * 3600 * 1000)) / (3600 * 1000));
+  if (days >= 1) return `${days}h ${hours}j lagi`;
+  const mins = Math.max(1, Math.floor((diff % (3600 * 1000)) / 60000));
+  return `${hours}j ${mins}m lagi`;
+}
+
+async function apiPost<T = Record<string, unknown>>(path: string, payload: Record<string, unknown>): Promise<T> {
+  const res = await fetch(`${ACCESS_API_BASE}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json().catch(() => ({}))) as T;
+  return data;
+}
+
+export const AccessGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [role, setRole] = useState<AuthRole>('none');
+  const [checking, setChecking] = useState<boolean>(true);
+  const [userRecord, setUserRecord] = useState<KeyRecord | null>(null);
+  const [adminKeyValue, setAdminKeyValue] = useState<string>('');
+  const [offlineNote, setOfflineNote] = useState<string | null>(null);
+
+  // Login screen state
+  const [loginMode, setLoginMode] = useState<'user' | 'admin'>('user');
+  const [keyInput, setKeyInput] = useState<string>('');
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Admin modal state
+  const [showAdminModal, setShowAdminModal] = useState<boolean>(false);
+  const [records, setRecords] = useState<KeyRecord[]>([]);
+  const [loadingList, setLoadingList] = useState<boolean>(false);
+  const [adminErr, setAdminErr] = useState<string | null>(null);
+  const [adminToast, setAdminToast] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'UNUSED' | 'EXPIRED' | 'REVOKED'>('ALL');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+
+  // Create key form state
+  const [newLabel, setNewLabel] = useState<string>('');
+  const [newDuration, setNewDuration] = useState<number>(14);
+  const [newLockDevice, setNewLockDevice] = useState<boolean>(true);
+  const [newStartNow, setNewStartNow] = useState<boolean>(false);
+  const [newCustomKey, setNewCustomKey] = useState<string>('');
+  const [creatingKey, setCreatingKey] = useState<boolean>(false);
+  const [lastCreated, setLastCreated] = useState<KeyRecord | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+
+  const showTempToast = useCallback((msg: string) => {
+    setAdminToast(msg);
+    window.setTimeout(() => setAdminToast((prev) => (prev === msg ? null : prev)), 3200);
+  }, []);
+
+  const copyText = useCallback(
+    async (text: string, tag: string) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        setCopiedId(tag);
+        showTempToast('Disalin ke papan klip!');
+        window.setTimeout(() => setCopiedId((prev) => (prev === tag ? null : prev)), 1800);
+      } catch {
+        showTempToast('Gagal menyalin automatik — sila salin secara manual.');
+      }
+    },
+    [showTempToast]
+  );
+
+  const handleLogout = useCallback(() => {
+    lsRemove(STORAGE_ACCESS_KEY);
+    lsRemove(STORAGE_ACCESS_META);
+    lsRemove(STORAGE_ADMIN_KEY);
+    setRole('none');
+    setUserRecord(null);
+    setAdminKeyValue('');
+    setShowAdminModal(false);
+    setOfflineNote(null);
+    setErrorMsg(null);
+    setKeyInput('');
+  }, []);
+
+  const verifyUserKey = useCallback(async (key: string, silent: boolean) => {
+    const deviceId = getOrCreateDeviceId();
+    try {
+      const data = await apiPost<{ ok: boolean; error?: string; reason?: string } & Partial<KeyRecord>>('/verify', {
+        key,
+        deviceId,
+      });
+      if (data.ok && data.key) {
+        const rec = data as KeyRecord;
+        lsSet(STORAGE_ACCESS_KEY, rec.key);
+        lsSet(STORAGE_ACCESS_META, JSON.stringify(rec));
+        setUserRecord(rec);
+        setRole('user');
+        setOfflineNote(null);
+        setErrorMsg(null);
+        return true;
+      }
+      lsRemove(STORAGE_ACCESS_KEY);
+      lsRemove(STORAGE_ACCESS_META);
+      setRole('none');
+      setUserRecord(null);
+      setErrorMsg(data.error || 'Access Key tidak sah atau telah tamat tempoh.');
+      return false;
+    } catch {
+      if (silent) {
+        const cachedRaw = lsGet(STORAGE_ACCESS_META);
+        if (cachedRaw) {
+          try {
+            const cached = JSON.parse(cachedRaw) as KeyRecord;
+            if (cached.expiresAt && Date.now() < cached.expiresAt) {
+              setUserRecord(cached);
+              setRole('user');
+              setOfflineNote('Mod luar talian (disahkan dari cache)');
+              return true;
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
+      setErrorMsg('Tidak dapat menyambung ke pelayan Access Key. Sila semak sambungan internet anda.');
+      return false;
+    }
+  }, []);
+
+  // Initial session check on mount
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const savedAdmin = lsGet(STORAGE_ADMIN_KEY);
+      if (savedAdmin) {
+        try {
+          const res = await apiPost<{ ok: boolean }>('/admin/login', { adminKey: savedAdmin });
+          if (active && res.ok) {
+            setAdminKeyValue(savedAdmin);
+            setRole('admin');
+            setChecking(false);
+            return;
+          }
+          lsRemove(STORAGE_ADMIN_KEY);
+        } catch {
+          if (active) {
+            setAdminKeyValue(savedAdmin);
+            setRole('admin');
+            setOfflineNote('Admin (luar talian)');
+            setChecking(false);
+            return;
+          }
+        }
+      }
+
+      const savedKey = lsGet(STORAGE_ACCESS_KEY);
+      if (savedKey) {
+        await verifyUserKey(savedKey, true);
+      }
+      if (active) setChecking(false);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [verifyUserKey]);
+
+  // Periodic background verification every 5 minutes for regular users (catches expiry & admin revoke!)
+  useEffect(() => {
+    if (role !== 'user') return;
+    const savedKey = lsGet(STORAGE_ACCESS_KEY);
+    if (!savedKey) return;
+    const timer = window.setInterval(() => {
+      verifyUserKey(savedKey, true);
+    }, 5 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [role, verifyUserKey]);
+
+  const handleLoginSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = keyInput.trim();
+    if (!cleaned) {
+      setErrorMsg(loginMode === 'admin' ? 'Sila masukkan Admin Key.' : 'Sila masukkan Access Key anda.');
+      return;
+    }
+    setSubmitting(true);
+    setErrorMsg(null);
+    try {
+      if (loginMode === 'admin') {
+        const res = await apiPost<{ ok: boolean; error?: string }>('/admin/login', { adminKey: cleaned });
+        if (res.ok) {
+          lsSet(STORAGE_ADMIN_KEY, cleaned);
+          setAdminKeyValue(cleaned);
+          setRole('admin');
+          setShowAdminModal(true);
+          setKeyInput('');
+        } else {
+          setErrorMsg(res.error || 'Admin Key tidak tepat.');
+        }
+      } else {
+        await verifyUserKey(cleaned, false);
+      }
+    } catch {
+      setErrorMsg('Ralat rangkaian semasa menyemak kunci. Sila cuba lagi.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const fetchAdminKeys = useCallback(async () => {
+    if (!adminKeyValue) return;
+    setLoadingList(true);
+    setAdminErr(null);
+    try {
+      const res = await apiPost<{ ok: boolean; records?: KeyRecord[]; error?: string }>('/admin/list', {
+        adminKey: adminKeyValue,
+      });
+      if (res.ok && Array.isArray(res.records)) {
+        setRecords(res.records);
+      } else {
+        setAdminErr(res.error || 'Gagal memuatkan senarai Access Key.');
+      }
+    } catch {
+      setAdminErr('Tidak dapat berhubung dengan pelayan Cloudflare Worker.');
+    } finally {
+      setLoadingList(false);
+    }
+  }, [adminKeyValue]);
+
+  useEffect(() => {
+    if (role === 'admin' && showAdminModal) {
+      fetchAdminKeys();
+    }
+  }, [role, showAdminModal, fetchAdminKeys]);
+
+  const handleCreateKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminKeyValue) return;
+    setCreatingKey(true);
+    setAdminErr(null);
+    try {
+      const res = await apiPost<{ ok: boolean; record?: KeyRecord; error?: string }>('/admin/create', {
+        adminKey: adminKeyValue,
+        label: newLabel.trim(),
+        durationDays: Math.max(1, Number(newDuration) || 14),
+        lockDevice: newLockDevice,
+        startImmediately: newStartNow,
+        customKey: newCustomKey.trim() || undefined,
+      });
+      if (res.ok && res.record) {
+        setLastCreated(res.record);
+        setNewLabel('');
+        setNewCustomKey('');
+        showTempToast(`Access Key ${res.record.key} (${res.record.durationDays} hari) berjaya dijana!`);
+        await fetchAdminKeys();
+      } else {
+        setAdminErr(res.error || 'Gagal menjana Access Key.');
+      }
+    } catch {
+      setAdminErr('Ralat sambungan semasa menjana key.');
+    } finally {
+      setCreatingKey(false);
+    }
+  };
+
+  const handleKeyAction = async (
+    key: string,
+    action: 'revoke' | 'unrevoke' | 'extend' | 'reset_device' | 'toggle_lock' | 'delete',
+    extraDays?: number
+  ) => {
+    if (!adminKeyValue) return;
+    if (action === 'delete' && !window.confirm(`Padam Access Key ${key} secara kekal?`)) return;
+    setBusyKey(`${key}:${action}`);
+    setAdminErr(null);
+    try {
+      const res = await apiPost<{ ok: boolean; error?: string }>('/admin/action', {
+        adminKey: adminKeyValue,
+        key,
+        action,
+        extraDays,
+      });
+      if (res.ok) {
+        const msgMap: Record<typeof action, string> = {
+          revoke: `${key} disekat.`,
+          unrevoke: `${key} diaktifkan semula.`,
+          extend: `${key} dilanjutkan +${extraDays || 14} hari.`,
+          reset_device: `Kunci peranti ${key} direset.`,
+          toggle_lock: `Tetapan had peranti ${key} dikemas kini.`,
+          delete: `${key} dipadam.`,
+        };
+        showTempToast(msgMap[action]);
+        if (action === 'delete' && lastCreated?.key === key) setLastCreated(null);
+        await fetchAdminKeys();
+      } else {
+        setAdminErr(res.error || 'Tindakan gagal.');
+      }
+    } catch {
+      setAdminErr('Ralat sambungan ke pelayan.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const filteredRecords = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return records.filter((r) => {
+      if (statusFilter !== 'ALL' && r.status !== statusFilter) return false;
+      if (!q) return true;
+      return r.key.toLowerCase().includes(q) || (r.label || '').toLowerCase().includes(q);
+    });
+  }, [records, statusFilter, searchQuery]);
+
+  const counts = useMemo(() => {
+    return {
+      ALL: records.length,
+      ACTIVE: records.filter((r) => r.status === 'ACTIVE').length,
+      UNUSED: records.filter((r) => r.status === 'UNUSED').length,
+      EXPIRED: records.filter((r) => r.status === 'EXPIRED').length,
+      REVOKED: records.filter((r) => r.status === 'REVOKED').length,
+    };
+  }, [records]);
+
+  const buildWhatsappMessage = (rec: KeyRecord) => {
+    const startNote = rec.activatedAt
+      ? `Tamat pada: ${formatMytDate(rec.expiresAt)}`
+      : `Tempoh ${rec.durationDays} hari bermula sebaik sahaja anda login buat kali pertama.`;
+    return [
+      `🔑 *Akses XAU Confluence Desk*`,
+      ``,
+      `Pautan App: https://mrsyanoy.github.io/GOLD-APP/`,
+      `Access Key: *${rec.key}*`,
+      `Tempoh: *${rec.durationDays} Hari*`,
+      startNote,
+      rec.lockDevice ? `Nota: Key ini terhad untuk 1 peranti sahaja.` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  };
+
+  // Loading state while validating stored session
+  if (checking) {
+    return (
+      <div className="min-h-screen bg-[#05070A] text-white flex flex-col items-center justify-center p-6 gap-3">
+        <div className="w-12 h-12 rounded-2xl bg-[#00E676]/15 border border-[#00E676]/40 flex items-center justify-center animate-pulse">
+          <KeyRound className="w-6 h-6 text-[#00E676]" />
+        </div>
+        <div className="text-sm font-semibold text-slate-200">Menyemak pengesahan Access Key...</div>
+        <div className="text-xs text-slate-500 font-mono">XAU Confluence Desk</div>
+      </div>
+    );
+  }
+
+  // Locked screen when not authenticated
+  if (role === 'none') {
+    return (
+      <div className="min-h-screen bg-[#05070A] text-white flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-[#0B0F14] border border-[#1E2A38] rounded-2xl p-6 shadow-2xl space-y-5">
+          <div className="text-center space-y-2">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-[#00E676]/15 border border-[#00E676]/40 flex items-center justify-center">
+              {loginMode === 'admin' ? (
+                <ShieldCheck className="w-7 h-7 text-[#00E676]" />
+              ) : (
+                <Lock className="w-7 h-7 text-[#00E676]" />
+              )}
+            </div>
+            <h1 className="text-xl font-extrabold tracking-tight text-white">XAU Confluence Desk</h1>
+            <p className="text-xs text-slate-400">
+              {loginMode === 'admin'
+                ? 'Log masuk Admin untuk mengurus & menjana Access Key pengguna.'
+                : 'Masukkan Access Key anda untuk membuka dashboard dagangan live.'}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#05070A] border border-[#1B2430]">
+            <button
+              type="button"
+              onClick={() => {
+                setLoginMode('user');
+                setErrorMsg(null);
+                setKeyInput('');
+              }}
+              className={`py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+                loginMode === 'user'
+                  ? 'bg-[#00E676] text-[#05070A]'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Access Key Pengguna
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setLoginMode('admin');
+                setErrorMsg(null);
+                setKeyInput('');
+              }}
+              className={`py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+                loginMode === 'admin'
+                  ? 'bg-[#00E676] text-[#05070A]'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Admin Panel
+            </button>
+          </div>
+
+          <form onSubmit={handleLoginSubmit} className="space-y-3">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-400 mb-1.5">
+                {loginMode === 'admin' ? 'Kata Laluan Admin (ADMIN_KEY)' : 'Kod Access Key'}
+              </label>
+              <input
+                type={loginMode === 'admin' ? 'password' : 'text'}
+                value={keyInput}
+                onChange={(e) => {
+                  setKeyInput(e.target.value);
+                  setErrorMsg(null);
+                }}
+                placeholder={loginMode === 'admin' ? 'Masukkan ADMIN_KEY...' : 'Contoh: GOLD-XXXX-XXXX'}
+                autoComplete="off"
+                spellCheck={false}
+                className="w-full rounded-xl bg-[#05070A] border border-[#243142] focus:border-[#00E676] focus:outline-none px-3.5 py-2.5 text-sm font-mono text-white tracking-wider"
+              />
+            </div>
+
+            {errorMsg && (
+              <div className="flex items-start gap-2 rounded-xl bg-rose-500/10 border border-rose-500/35 px-3 py-2.5 text-xs text-rose-300">
+                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={submitting || !keyInput.trim()}
+              className="w-full py-2.5 rounded-xl bg-[#00E676] hover:brightness-110 disabled:opacity-45 text-[#05070A] font-extrabold text-sm transition cursor-pointer flex items-center justify-center gap-2"
+            >
+              <KeyRound className="w-4 h-4" />
+              {submitting
+                ? 'Mengesahkan...'
+                : loginMode === 'admin'
+                  ? 'Masuk sebagai Admin'
+                  : 'Aktifkan & Buka Dashboard'}
+            </button>
+          </form>
+
+          <div className="text-[11px] text-slate-500 text-center pt-2 border-t border-[#18202B] space-y-1">
+            <div>Dilindungi pengesahan pelayan masa nyata · Had tempoh &amp; peranti aktif.</div>
+            <div>Tiada Access Key atau tempoh telah tamat? Sila hubungi Admin.</div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Authenticated: render main app + floating access bar + Admin Modal
+  return (
+    <>
+      {children}
+
+      {/* Floating bottom-left Access Status / Admin Control Pill */}
+      <div className="fixed bottom-3 left-3 z-40 flex items-center gap-1.5 bg-[#0B0F14]/95 border border-[#243142] backdrop-blur-md rounded-full px-3 py-1.5 shadow-2xl text-[11px]">
+        {role === 'admin' ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setShowAdminModal(true)}
+              className="inline-flex items-center gap-1.5 text-[#00E676] font-bold hover:underline cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Admin Keys</span>
+            </button>
+            <span className="text-slate-600">|</span>
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Log keluar Admin"
+              className="inline-flex items-center gap-1 text-slate-400 hover:text-rose-400 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Keluar</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <KeyRound className="w-3.5 h-3.5 text-[#00E676] shrink-0" />
+            <span className="font-mono text-slate-200 font-semibold">
+              {formatRemainingShort(userRecord?.expiresAt)}
+            </span>
+            {offlineNote && <span className="text-[10px] text-amber-400">({offlineNote})</span>}
+            <span className="text-slate-600">|</span>
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Log keluar Access Key"
+              className="inline-flex items-center gap-1 text-slate-400 hover:text-rose-400 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Keluar</span>
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* ADMIN ACCESS KEY MANAGER MODAL */}
+      {role === 'admin' && showAdminModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-[#0B0F14] border border-[#243142] rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl my-auto">
+            {/* Header */}
+            <div className="px-4 py-3.5 border-b border-[#1B2430] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-[#00E676]" />
+                <div>
+                  <h2 className="text-sm font-extrabold text-white">Panel Admin · Pengurusan Access Key</h2>
+                  <p className="text-[11px] text-slate-400">
+                    Jana key 2 minggu (14 hari), pantau baki masa, reset peranti &amp; sekat akses masa nyata.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAdminModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#141C26] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-4 max-h-[80vh] overflow-y-auto">
+              {adminToast && (
+                <div className="rounded-xl bg-[#00E676]/15 border border-[#00E676]/40 px-3 py-2 text-xs font-semibold text-[#00E676] flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  <span>{adminToast}</span>
+                </div>
+              )}
+
+              {adminErr && (
+                <div className="rounded-xl bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs text-rose-300 flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 shrink-0" />
+                  <span>{adminErr}</span>
+                </div>
+              )}
+
+              {/* Create New Key Form */}
+              <form
+                onSubmit={handleCreateKey}
+                className="bg-[#080B0F] border border-[#00E676]/30 rounded-xl p-3.5 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <Plus className="w-4 h-4 text-[#00E676]" />
+                    Jana Access Key Baru
+                  </span>
+                  <span className="text-[10px] font-mono text-[#00E676] bg-[#00E676]/10 px-2 py-0.5 rounded-full">
+                    Default: 14 Hari (2 Minggu)
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[10.5px] text-slate-400 mb-1">Nama / Nota Pengguna (pilihan)</label>
+                    <input
+                      type="text"
+                      value={newLabel}
+                      onChange={(e) => setNewLabel(e.target.value)}
+                      placeholder="Contoh: Ali · 2 Minggu"
+                      className="w-full rounded-lg bg-[#05070A] border border-[#243142] focus:border-[#00E676] focus:outline-none px-3 py-1.5 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10.5px] text-slate-400 mb-1">
+                      Kod Tersuai (kosongkan = auto jana)
+                    </label>
+                    <input
+                      type="text"
+                      value={newCustomKey}
+                      onChange={(e) => setNewCustomKey(e.target.value)}
+                      placeholder="Auto: GOLD-XXXX-XXXX"
+                      className="w-full rounded-lg bg-[#05070A] border border-[#243142] focus:border-[#00E676] focus:outline-none px-3 py-1.5 text-xs font-mono text-white uppercase"
+                    />
+                  </div>
+                </div>
+
+                {/* Duration selector */}
+                <div className="space-y-1.5">
+                  <label className="block text-[10.5px] text-slate-400">Tempoh Sah (Hari)</label>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { days: 7, label: '7 Hari' },
+                      { days: 14, label: '14 Hari (2 Minggu)' },
+                      { days: 30, label: '30 Hari (1 Bulan)' },
+                      { days: 90, label: '90 Hari' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.days}
+                        type="button"
+                        onClick={() => setNewDuration(opt.days)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition ${
+                          newDuration === opt.days
+                            ? 'bg-[#00E676] text-[#05070A] border-[#00E676]'
+                            : 'bg-[#05070A] text-slate-300 border-[#243142] hover:border-[#00E676]/50'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                    <input
+                      type="number"
+                      min={1}
+                      max={3650}
+                      value={newDuration}
+                      onChange={(e) => setNewDuration(Math.max(1, Number(e.target.value) || 1))}
+                      className="w-20 rounded-lg bg-[#05070A] border border-[#243142] focus:border-[#00E676] focus:outline-none px-2.5 py-1 text-xs font-mono text-white"
+                      title="Tempoh tersuai dalam hari"
+                    />
+                  </div>
+                </div>
+
+                {/* Toggles */}
+                <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-300">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={newLockDevice}
+                      onChange={(e) => setNewLockDevice(e.target.checked)}
+                      className="accent-[#00E676] w-3.5 h-3.5"
+                    />
+                    <span>Kunci 1 peranti (elak kongsi key)</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={newStartNow}
+                      onChange={(e) => setNewStartNow(e.target.checked)}
+                      className="accent-[#00E676] w-3.5 h-3.5"
+                    />
+                    <span>Mula kira sekarang (jika tidak: mula bila login pertama)</span>
+                  </label>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={creatingKey}
+                  className="w-full py-2 rounded-lg bg-[#00E676] hover:brightness-110 disabled:opacity-45 text-[#05070A] font-extrabold text-xs cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" />
+                  {creatingKey ? 'Menjana...' : `Jana Access Key (${newDuration} Hari)`}
+                </button>
+              </form>
+
+              {/* Newly Created Key Banner */}
+              {lastCreated && (
+                <div className="bg-[#00E676]/10 border border-[#00E676]/45 rounded-xl p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div>
+                      <div className="text-[10.5px] font-bold text-[#00E676] uppercase tracking-wider">
+                        Key Baru Sedia Dihantar
+                      </div>
+                      <div className="text-lg font-mono font-black text-white tracking-wider">
+                        {lastCreated.key}
+                      </div>
+                      <div className="text-[11px] text-slate-300">
+                        {lastCreated.label ? `${lastCreated.label} · ` : ''}
+                        {lastCreated.durationDays} hari · {lastCreated.lockDevice ? 'Had 1 Peranti' : 'Bebas Peranti'}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => copyText(lastCreated.key, `new:${lastCreated.key}`)}
+                        className="px-3 py-1.5 rounded-lg bg-[#05070A] border border-[#00E676]/50 text-[#00E676] text-xs font-bold hover:bg-[#00E676]/15 cursor-pointer inline-flex items-center gap-1.5"
+                      >
+                        {copiedId === `new:${lastCreated.key}` ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        Salin Key
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => copyText(buildWhatsappMessage(lastCreated), `wa:${lastCreated.key}`)}
+                        className="px-3 py-1.5 rounded-lg bg-[#00E676] text-[#05070A] text-xs font-bold hover:brightness-110 cursor-pointer inline-flex items-center gap-1.5"
+                      >
+                        {copiedId === `wa:${lastCreated.key}` ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        Salin Mesej WA
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Key List Header & Filters */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {(
+                      [
+                        { id: 'ALL', label: `Semua (${counts.ALL})` },
+                        { id: 'ACTIVE', label: `Aktif (${counts.ACTIVE})` },
+                        { id: 'UNUSED', label: `Belum Guna (${counts.UNUSED})` },
+                        { id: 'EXPIRED', label: `Tamat (${counts.EXPIRED})` },
+                        { id: 'REVOKED', label: `Disekat (${counts.REVOKED})` },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setStatusFilter(tab.id)}
+                        className={`px-2.5 py-1 rounded-md text-[10.5px] font-bold cursor-pointer ${
+                          statusFilter === tab.id
+                            ? 'bg-[#1D2B3A] text-[#00E676] border border-[#00E676]/40'
+                            : 'bg-[#080B0F] text-slate-400 border border-[#1B2430] hover:text-white'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Cari key / nama..."
+                      className="w-36 rounded-lg bg-[#05070A] border border-[#243142] px-2.5 py-1 text-[11px] text-white focus:outline-none focus:border-[#00E676]"
+                    />
+                    <button
+                      type="button"
+                      onClick={fetchAdminKeys}
+                      disabled={loadingList}
+                      className="p-1.5 rounded-lg bg-[#080B0F] border border-[#243142] text-slate-300 hover:text-white cursor-pointer"
+                      title="Muat semula senarai"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${loadingList ? 'animate-spin' : ''}`} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Records */}
+                {loadingList && records.length === 0 ? (
+                  <div className="text-center py-8 text-xs text-slate-400">Memuatkan senarai Access Key...</div>
+                ) : filteredRecords.length === 0 ? (
+                  <div className="text-center py-8 text-xs text-slate-500 bg-[#080B0F] border border-[#1B2430] rounded-xl">
+                    Tiada Access Key dalam senarai ini lagi. Klik <strong>Jana Access Key</strong> di atas untuk mencipta key pertama anda.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {filteredRecords.map((rec) => {
+                      const badgeClass =
+                        rec.status === 'ACTIVE'
+                          ? 'bg-[#00E676]/15 text-[#00E676] border-[#00E676]/35'
+                          : rec.status === 'UNUSED'
+                            ? 'bg-sky-500/15 text-sky-300 border-sky-500/35'
+                            : rec.status === 'EXPIRED'
+                              ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+                              : 'bg-rose-500/15 text-rose-300 border-rose-500/35';
+                      const statusText =
+                        rec.status === 'ACTIVE'
+                          ? `AKTIF · ${formatRemainingShort(rec.expiresAt)}`
+                          : rec.status === 'UNUSED'
+                            ? `BELUM GUNA · ${rec.durationDays} HARI`
+                            : rec.status === 'EXPIRED'
+                              ? 'TAMAT TEMPOH'
+                              : 'DISEKAT';
+
+                      return (
+                        <div
+                          key={rec.key}
+                          className="bg-[#080B0F] border border-[#1B2430] rounded-xl p-3 space-y-2"
+                        >
+                          <div className="flex items-start justify-between gap-2 flex-wrap">
+                            <div className="space-y-0.5">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-mono font-extrabold text-sm text-white tracking-wider">
+                                  {rec.key}
+                                </span>
+                                <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${badgeClass}`}>
+                                  {statusText}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-slate-400 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                                {rec.label && <span className="text-slate-200 font-semibold">{rec.label}</span>}
+                                <span className="inline-flex items-center gap-1">
+                                  <Clock className="w-3 h-3" />
+                                  {rec.activatedAt
+                                    ? `Tamat: ${formatMytDate(rec.expiresAt)}`
+                                    : `Mula kira bila login (${rec.durationDays} hari)`}
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                  <Smartphone className="w-3 h-3" />
+                                  {rec.lockDevice
+                                    ? rec.deviceId
+                                      ? '1 Peranti (Berdaftar)'
+                                      : '1 Peranti (Kosong)'
+                                    : 'Bebas Peranti'}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => copyText(rec.key, `k:${rec.key}`)}
+                                className="px-2 py-1 rounded-md bg-[#121821] hover:bg-[#1B2430] border border-[#243142] text-[10.5px] font-semibold text-slate-200 cursor-pointer inline-flex items-center gap-1"
+                              >
+                                {copiedId === `k:${rec.key}` ? <Check className="w-3 h-3 text-[#00E676]" /> : <Copy className="w-3 h-3" />}
+                                Key
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => copyText(buildWhatsappMessage(rec), `w:${rec.key}`)}
+                                className="px-2 py-1 rounded-md bg-[#121821] hover:bg-[#1B2430] border border-[#243142] text-[10.5px] font-semibold text-[#00E676] cursor-pointer"
+                              >
+                                WA
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#141C26]">
+                            <button
+                              type="button"
+                              disabled={Boolean(busyKey)}
+                              onClick={() => handleKeyAction(rec.key, 'extend', 14)}
+                              className="px-2.5 py-1 rounded-md bg-[#00E676]/10 hover:bg-[#00E676]/20 border border-[#00E676]/35 text-[10.5px] font-bold text-[#00E676] cursor-pointer inline-flex items-center gap-1"
+                            >
+                              <CalendarPlus className="w-3 h-3" />
+                              +14 Hari
+                            </button>
+                            {rec.deviceId && (
+                              <button
+                                type="button"
+                                disabled={Boolean(busyKey)}
+                                onClick={() => handleKeyAction(rec.key, 'reset_device')}
+                                className="px-2.5 py-1 rounded-md bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/35 text-[10.5px] font-bold text-sky-300 cursor-pointer inline-flex items-center gap-1"
+                              >
+                                <Smartphone className="w-3 h-3" />
+                                Reset Peranti
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={Boolean(busyKey)}
+                              onClick={() => handleKeyAction(rec.key, rec.revoked ? 'unrevoke' : 'revoke')}
+                              className={`px-2.5 py-1 rounded-md border text-[10.5px] font-bold cursor-pointer inline-flex items-center gap-1 ${
+                                rec.revoked
+                                  ? 'bg-[#00E676]/10 hover:bg-[#00E676]/20 border-[#00E676]/35 text-[#00E676]'
+                                  : 'bg-amber-500/10 hover:bg-amber-500/20 border-amber-500/35 text-amber-300'
+                              }`}
+                            >
+                              {rec.revoked ? <Unlock className="w-3 h-3" /> : <Ban className="w-3 h-3" />}
+                              {rec.revoked ? 'Aktifkan Semula' : 'Sekat'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={Boolean(busyKey)}
+                              onClick={() => handleKeyAction(rec.key, 'delete')}
+                              className="px-2.5 py-1 rounded-md bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-[10.5px] font-bold text-rose-300 cursor-pointer inline-flex items-center gap-1 ml-auto"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              Padam
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+};
+
+export default AccessGate;
