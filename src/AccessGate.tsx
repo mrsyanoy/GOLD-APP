@@ -418,9 +418,9 @@ export const AccessGate: React.FC<{ children: React.ReactNode }> = ({ children }
       ? `Tamat pada: ${formatMytDate(rec.expiresAt)}`
       : `Tempoh ${rec.durationDays} hari bermula sebaik sahaja anda login buat kali pertama.`;
     return [
-      `🔑 *Akses XAU Confluence Desk*`,
+      `🔑 *Akses AURIX*`,
       ``,
-      `Pautan App: https://mrsyanoy.github.io/GOLD-APP/`,
+      `Pautan App: https://mrsyanoy.github.io/aurix/`,
       `Access Key: *${rec.key}*`,
       `Tempoh: *${rec.durationDays} Hari*`,
       startNote,
@@ -438,7 +438,7 @@ export const AccessGate: React.FC<{ children: React.ReactNode }> = ({ children }
           <KeyRound className="w-6 h-6 text-[#00E676]" />
         </div>
         <div className="text-sm font-semibold text-slate-200">Menyemak pengesahan Access Key...</div>
-        <div className="text-xs text-slate-500 font-mono">XAU Confluence Desk</div>
+        <div className="text-xs text-slate-500 font-mono">AURIX</div>
       </div>
     );
   }
@@ -456,7 +456,7 @@ export const AccessGate: React.FC<{ children: React.ReactNode }> = ({ children }
                 <Lock className="w-7 h-7 text-[#00E676]" />
               )}
             </div>
-            <h1 className="text-xl font-extrabold tracking-tight text-white">XAU Confluence Desk</h1>
+            <h1 className="text-xl font-extrabold tracking-tight text-white">AURIX</h1>
             <p className="text-xs text-slate-400">
               {loginMode === 'admin'
                 ? 'Log masuk Admin untuk mengurus & menjana Access Key pengguna.'

@@ -311,7 +311,7 @@ const UI_COPY: Record<
     noSignalsFound: 'Tiada rekod isyarat ditemui untuk penapis yang dipilih.',
     priceSource: 'Sumber Harga',
     calibration: 'Kalibrasi',
-    footerTimeNote: 'XAU Confluence Desk · Semua masa dalam MYT (UTC+8)',
+    footerTimeNote: 'AURIX · Semua masa dalam MYT (UTC+8)',
     settingsModalTitle: 'Tetapan Enjin, Feed & Kunci Akses',
     periodLabels: {
       Hari: 'Hari',
@@ -377,7 +377,7 @@ const UI_COPY: Record<
     noSignalsFound: 'No signal records found for the selected filters.',
     priceSource: 'Price Feed',
     calibration: 'Calibration',
-    footerTimeNote: 'XAU Confluence Desk · All times in MYT (UTC+8)',
+    footerTimeNote: 'AURIX · All times in MYT (UTC+8)',
     settingsModalTitle: 'Engine, Feed & Access Lock Settings',
     periodLabels: {
       Hari: 'Today',
@@ -3955,8 +3955,8 @@ export default function App() {
         ok: false,
         msg:
           lang === 'en'
-            ? `Subscribe failed (${errDetail}). Make sure you opened https://mrsyanoy.github.io/GOLD-APP/ in Chrome/Edge or iPhone Safari Home Screen app (not an embedded IDE browser).`
-            : `Gagal mendaftar (${errDetail}). Pastikan anda buka https://mrsyanoy.github.io/GOLD-APP/ dalam pelayar sebenar (Chrome/Edge di PC/Android, atau Safari → Add to Home Screen di iPhone — bukan browser dalaman IDE).`,
+            ? `Subscribe failed (${errDetail}). Make sure you opened https://mrsyanoy.github.io/aurix/ in Chrome/Edge or iPhone Safari Home Screen app (not an embedded IDE browser).`
+            : `Gagal mendaftar (${errDetail}). Pastikan anda buka https://mrsyanoy.github.io/aurix/ dalam pelayar sebenar (Chrome/Edge di PC/Android, atau Safari → Add to Home Screen di iPhone — bukan browser dalaman IDE).`,
       });
     } finally {
       setPushSubscribing(false);
@@ -4080,7 +4080,7 @@ export default function App() {
               <Lock className="w-6 h-6 text-[#00E676]" />
             </div>
             <div>
-              <h2 className="text-lg font-extrabold tracking-tight text-white">XAU Confluence Desk</h2>
+              <h2 className="text-lg font-extrabold tracking-tight text-white">AURIX</h2>
               <p className="text-xs text-slate-400 mt-1">
                 Masukkan kata laluan akses anda untuk membuka dashboard dagangan.
               </p>
@@ -4151,7 +4151,7 @@ export default function App() {
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-sm sm:text-base font-bold tracking-tight text-white">
-                  XAU Confluence Desk
+                  AURIX
                 </h1>
                 {snapshot.isDemo ? (
                   <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 inline-flex items-center gap-1">
@@ -6612,8 +6612,8 @@ export default function App() {
                   </h2>
                   <p className="text-xs text-slate-400">
                     {lang === 'en'
-                      ? 'Add XAU Confluence Desk to your home screen for full-screen native app access.'
-                      : 'Tambah XAU Confluence Desk ke skrin utama telefon untuk paparan skrin penuh seperti aplikasi.'}
+                      ? 'Add AURIX to your home screen for full-screen native app access.'
+                      : 'Tambah AURIX ke skrin utama telefon untuk paparan skrin penuh seperti aplikasi.'}
                   </p>
                 </div>
               </div>
@@ -6636,7 +6636,7 @@ export default function App() {
                   <li>{lang === 'en' ? 'Open your published GitHub Pages URL.' : 'Buka pautan GitHub Pages anda.'}</li>
                   <li>{lang === 'en' ? 'Tap the ⋮ browser menu at top-right.' : 'Tekan menu pelayar ⋮ di penjuru kanan atas.'}</li>
                   <li>{lang === 'en' ? 'Tap "Add to Home screen" or "Install app".' : 'Pilih "Add to Home screen" atau "Install app".'}</li>
-                  <li>{lang === 'en' ? 'Confirm Install — the green XAU Desk icon appears on your phone.' : 'Sahkan pemasangan — ikon hijau XAU Desk akan muncul di telefon anda.'}</li>
+                  <li>{lang === 'en' ? 'Confirm Install — the green AURIX icon appears on your phone.' : 'Sahkan pemasangan — ikon hijau AURIX akan muncul di telefon anda.'}</li>
                 </ol>
               </div>
 
@@ -6880,7 +6880,7 @@ export default function App() {
                     onClick={() =>
                       dispatchAlert(
                         'TEST',
-                        lang === 'en' ? 'Test Alert · XAU Confluence Desk' : 'Ujian Amaran · XAU Confluence Desk',
+                        lang === 'en' ? 'Test Alert · AURIX' : 'Ujian Amaran · AURIX',
                         `XAU/USD Spot ${snapshot.lastPrice.toFixed(2)}`
                       )
                     }
