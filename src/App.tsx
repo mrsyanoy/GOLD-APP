@@ -4009,11 +4009,11 @@ export default function App() {
       dispatchAlert(
         aiState.status,
         `GOLD ${aiState.status} NOW [${grade}]`,
-        `ZONE: ${zRange.replace('–', ' - ')}\nSL: ${tradeLevels.sl.toFixed(2)}\nTP: ${tradeLevels.tp2.toFixed(2)}\n${shortSnr}`
+        `ZONE: ${zRange.replace('–', ' - ')}\nSL: ${(tradeLevels.slPrice ?? snapshot.lastPrice).toFixed(2)}\nTP: ${(tradeLevels.tp2Price ?? snapshot.lastPrice).toFixed(2)}\n${shortSnr}`
       );
     }
     prevSignalStatusRef.current = aiState.status;
-  }, [aiState.status, aiState.confluenceScore, snapshot.lastPrice, dispatchAlert]);
+  }, [aiState.status, aiState.confluenceScore, aiState.nearestBuyZone, aiState.nearestSellZone, snapshot.lastPrice, tradeLevels, dispatchAlert]);
 
   const lotCalc = useMemo(() => {
     const capital = Number(lotCapitalInput);
@@ -4862,11 +4862,11 @@ export default function App() {
             </div>
             <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400">
               <span>
-                S <strong className="text-blue-300">{mtfTrends[1]?.nearestS.toFixed(2) ?? '--'}</strong>
+                S <strong className="text-blue-300">{mtfTrends[1]?.nearestS?.toFixed(2) ?? '--'}</strong>
               </span>
               <span>·</span>
               <span>
-                R <strong className="text-red-300">{mtfTrends[1]?.nearestR.toFixed(2) ?? '--'}</strong>
+                R <strong className="text-red-300">{mtfTrends[1]?.nearestR?.toFixed(2) ?? '--'}</strong>
               </span>
               <button
                 type="button"
@@ -6263,8 +6263,8 @@ export default function App() {
                     <p className="text-xs text-slate-300 leading-relaxed">
                       {lang === 'en' ? selectedNewsItem.forecastNoteEn : selectedNewsItem.forecastNoteBm}{' '}
                       {lang === 'en'
-                        ? `Gold is currently trading ${aboveH1Ema50 ? 'above' : 'below'} the H1 50 EMA (${h1TrendObj?.ema50.toFixed(2) ?? '--'}) and is ${dailyDeltaPct >= 0 ? 'up' : 'down'} ${Math.abs(dailyDeltaPct).toFixed(2)}% on the day. Wait for the first 5-minute candle after the release to close before entering.`
-                        : `Emas kini didagangkan ${aboveH1Ema50 ? 'di atas' : 'di bawah'} H1 EMA50 (${h1TrendObj?.ema50.toFixed(2) ?? '--'}) dan ${dailyDeltaPct >= 0 ? 'naik' : 'turun'} ${Math.abs(dailyDeltaPct).toFixed(2)}% hari ini. Tunggu penutupan lilin M5 pertama selepas keluaran berita sebelum masuk posisi.`}
+                        ? `Gold is currently trading ${aboveH1Ema50 ? 'above' : 'below'} the H1 50 EMA (${h1TrendObj?.ema50?.toFixed(2) ?? '--'}) and is ${dailyDeltaPct >= 0 ? 'up' : 'down'} ${Math.abs(dailyDeltaPct).toFixed(2)}% on the day. Wait for the first 5-minute candle after the release to close before entering.`
+                        : `Emas kini didagangkan ${aboveH1Ema50 ? 'di atas' : 'di bawah'} H1 EMA50 (${h1TrendObj?.ema50?.toFixed(2) ?? '--'}) dan ${dailyDeltaPct >= 0 ? 'naik' : 'turun'} ${Math.abs(dailyDeltaPct).toFixed(2)}% hari ini. Tunggu penutupan lilin M5 pertama selepas keluaran berita sebelum masuk posisi.`}
                     </p>
                   </div>
 
