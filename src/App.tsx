@@ -3085,8 +3085,10 @@ export default function App() {
     return false;
   });
   const [browserNotifNote, setBrowserNotifNote] = useState<string | null>(null);
-  const [vapidPublicKey, setVapidPublicKey] = useState<string>(() =>
-    safeStorageGet('xau_cd_vapid_pub', '')
+  const [vapidPublicKey, setVapidPublicKey] = useState<string>(
+    () =>
+      safeStorageGet('xau_cd_vapid_pub', '') ||
+      'BHead8rsh7z5lR0e2y8tl31n9ws6L8gRdnEydYRSnq68A-P7eOcioCG9EGx_IMZmuKaZS7O9yxKs4PpONfs3Ukk'
   );
   const [pushSubJson, setPushSubJson] = useState<string>(() =>
     safeStorageGet('xau_cd_push_sub', '')
@@ -3894,14 +3896,18 @@ export default function App() {
       setBrowserNotifEnabled(true);
       safeStorageSet('xau_cd_push_enabled', '1');
 
-      const reg = await navigator.serviceWorker.ready;
+      let reg = await navigator.serviceWorker.getRegistration('./');
+      if (!reg) {
+        reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+      }
+      reg = await navigator.serviceWorker.ready;
       if (!reg || !reg.pushManager) {
         setPushSubStatus({
           ok: false,
           msg:
             lang === 'en'
-              ? 'PushManager is unavailable in preview — works once published on GitHub Pages HTTPS.'
-              : 'PushManager tidak tersedia dalam pratonton — berfungsi sebaik sahaja dipublish ke GitHub Pages HTTPS.',
+              ? 'PushManager is unavailable here. On iPhone/iPad, open this app from your Home Screen icon (Share → Add to Home Screen). On PC, open in Chrome/Edge (not an embedded preview).'
+              : 'PushManager tidak tersedia di sini. Jika guna iPhone/iPad, buka aplikasi dari ikon Skrin Utama (Share → Add to Home Screen). Jika di PC, buka dalam Chrome/Edge sebenar (bukan panel pratonton).',
         });
         return;
       }
@@ -3913,6 +3919,19 @@ export default function App() {
       for (let i = 0; i < rawData.length; i++) appServerKey[i] = rawData.charCodeAt(i);
 
       let sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        const existingKey = sub.options?.applicationServerKey
+          ? new Uint8Array(sub.options.applicationServerKey)
+          : null;
+        const keyMatches =
+          existingKey &&
+          existingKey.length === appServerKey.length &&
+          existingKey.every((b, idx) => b === appServerKey[idx]);
+        if (!keyMatches) {
+          await sub.unsubscribe().catch(() => {});
+          sub = null;
+        }
+      }
       if (!sub) {
         sub = await reg.pushManager.subscribe({
           userVisibleOnly: true,
@@ -3930,13 +3949,14 @@ export default function App() {
             : 'Peranti berjaya didaftarkan! Salin Push Subscription di bawah ke GitHub Secret WEB_PUSH_SUBSCRIPTION.',
       });
       if (soundAlertsEnabled) playAlertChime('TEST');
-    } catch {
+    } catch (err) {
+      const errDetail = err instanceof Error ? `${err.name}: ${err.message}` : String(err || 'Unknown error');
       setPushSubStatus({
         ok: false,
         msg:
           lang === 'en'
-            ? 'Could not subscribe in this preview frame — open your published GitHub Pages HTTPS app on your phone/PC to subscribe.'
-            : 'Tidak dapat mendaftar dalam pratonton ini — buka aplikasi GitHub Pages (HTTPS) anda di telefon/PC untuk mendaftar.',
+            ? `Subscribe failed (${errDetail}). Make sure you opened https://mrsyanoy.github.io/GOLD-APP/ in Chrome/Edge or iPhone Safari Home Screen app (not an embedded IDE browser).`
+            : `Gagal mendaftar (${errDetail}). Pastikan anda buka https://mrsyanoy.github.io/GOLD-APP/ dalam pelayar sebenar (Chrome/Edge di PC/Android, atau Safari → Add to Home Screen di iPhone — bukan browser dalaman IDE).`,
       });
     } finally {
       setPushSubscribing(false);
