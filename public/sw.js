@@ -1,4 +1,4 @@
-const CACHE_NAME = 'xau-confluence-desk-v2';
+const CACHE_NAME = 'aurix-v3';
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -16,7 +16,7 @@ self.addEventListener('fetch', (event) => {
 // Native W3C Web Push handler (wakes up installed Phone & Desktop PWA in background)
 self.addEventListener('push', (event) => {
   let payload = {
-    title: 'XAU Confluence Desk',
+    title: 'AURIX',
     body: 'New XAU/USD signal alert',
     url: './',
   };

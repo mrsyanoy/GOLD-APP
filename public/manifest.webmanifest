@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "XAU Confluence Desk",
-  "short_name": "XAU Desk",
-  "description": "XAU/USD Live Confluence Signals, H1/M15 SnR Zones, MTF Trend & Smart Lot Manager",
+  "name": "AURIX",
+  "short_name": "AURIX",
+  "description": "AURIX · XAU/USD Live Signals, H1/M15 SnR Zones, MTF Trend & Smart Lot Manager",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
