@@ -430,15 +430,52 @@ export const AccessGate: React.FC<{ children: React.ReactNode }> = ({ children }
       .join('\n');
   };
 
+  const renderLoginVideoBg = () => (
+    <>
+      <style>{`
+        @keyframes aurixFloat {
+          0%, 100% { transform: translateY(0px); }
+          50% { transform: translateY(-6px); }
+        }
+        @keyframes aurixPulseGlow {
+          0%, 100% { box-shadow: 0 0 24px rgba(0, 230, 118, 0.22), 0 0 48px rgba(212, 175, 55, 0.12); }
+          50% { box-shadow: 0 0 36px rgba(0, 230, 118, 0.38), 0 0 64px rgba(212, 175, 55, 0.22); }
+        }
+        .aurix-float-card {
+          animation: aurixFloat 6s ease-in-out infinite;
+        }
+        .aurix-glow-badge {
+          animation: aurixPulseGlow 4s ease-in-out infinite;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .aurix-float-card, .aurix-glow-badge { animation: none; }
+        }
+      `}</style>
+      <video
+        className="fixed inset-0 w-full h-full object-cover pointer-events-none select-none z-0"
+        src="./login-bg.mp4"
+        autoPlay
+        loop
+        muted
+        playsInline
+        preload="auto"
+      />
+      <div className="fixed inset-0 z-0 pointer-events-none bg-gradient-to-b from-[#05070A]/45 via-[#05070A]/35 to-[#05070A]/75" />
+    </>
+  );
+
   // Loading state while validating stored session
   if (checking) {
     return (
-      <div className="min-h-screen bg-[#05070A] text-white flex flex-col items-center justify-center p-6 gap-3">
-        <div className="w-12 h-12 rounded-2xl bg-[#00E676]/15 border border-[#00E676]/40 flex items-center justify-center animate-pulse">
-          <KeyRound className="w-6 h-6 text-[#00E676]" />
+      <div className="relative min-h-screen bg-[#05070A] text-white flex flex-col items-center justify-center p-6 gap-3 overflow-hidden">
+        {renderLoginVideoBg()}
+        <div className="relative z-10 flex flex-col items-center gap-3 bg-[#0B0F14]/65 backdrop-blur-xl border border-white/15 rounded-2xl px-8 py-6 shadow-2xl">
+          <div className="w-12 h-12 rounded-2xl bg-[#00E676]/15 border border-[#00E676]/40 flex items-center justify-center animate-pulse">
+            <KeyRound className="w-6 h-6 text-[#00E676]" />
+          </div>
+          <div className="text-sm font-semibold text-slate-100">Menyemak pengesahan Access Key...</div>
+          <div className="text-xs text-slate-400 font-mono tracking-widest">AURIX</div>
         </div>
-        <div className="text-sm font-semibold text-slate-200">Menyemak pengesahan Access Key...</div>
-        <div className="text-xs text-slate-500 font-mono">AURIX</div>
       </div>
     );
   }
@@ -446,25 +483,26 @@ export const AccessGate: React.FC<{ children: React.ReactNode }> = ({ children }
   // Locked screen when not authenticated
   if (role === 'none') {
     return (
-      <div className="min-h-screen bg-[#05070A] text-white flex items-center justify-center p-4">
-        <div className="w-full max-w-md bg-[#0B0F14] border border-[#1E2A38] rounded-2xl p-6 shadow-2xl space-y-5">
+      <div className="relative min-h-screen bg-[#05070A] text-white flex items-center justify-center p-4 overflow-hidden">
+        {renderLoginVideoBg()}
+        <div className="aurix-float-card relative z-10 w-full max-w-md bg-[#0B0F14]/65 backdrop-blur-xl border border-white/15 rounded-2xl p-6 shadow-[0_24px_70px_rgba(0,0,0,0.75)] space-y-5">
           <div className="text-center space-y-2">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-[#00E676]/15 border border-[#00E676]/40 flex items-center justify-center">
+            <div className="aurix-glow-badge w-14 h-14 mx-auto rounded-2xl bg-[#00E676]/15 border border-[#00E676]/45 flex items-center justify-center">
               {loginMode === 'admin' ? (
                 <ShieldCheck className="w-7 h-7 text-[#00E676]" />
               ) : (
                 <Lock className="w-7 h-7 text-[#00E676]" />
               )}
             </div>
-            <h1 className="text-xl font-extrabold tracking-tight text-white">AURIX</h1>
-            <p className="text-xs text-slate-400">
+            <h1 className="text-2xl font-extrabold tracking-widest text-white drop-shadow">AURIX</h1>
+            <p className="text-xs text-slate-300">
               {loginMode === 'admin'
                 ? 'Log masuk Admin untuk mengurus & menjana Access Key pengguna.'
                 : 'Masukkan Access Key anda untuk membuka dashboard dagangan live.'}
             </p>
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#05070A] border border-[#1B2430]">
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#05070A]/70 border border-white/10">
             <button
               type="button"
               onClick={() => {
@@ -475,7 +513,7 @@ export const AccessGate: React.FC<{ children: React.ReactNode }> = ({ children }
               className={`py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
                 loginMode === 'user'
                   ? 'bg-[#00E676] text-[#05070A]'
-                  : 'text-slate-400 hover:text-white'
+                  : 'text-slate-300 hover:text-white'
               }`}
             >
               Access Key Pengguna
@@ -490,7 +528,7 @@ export const AccessGate: React.FC<{ children: React.ReactNode }> = ({ children }
               className={`py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
                 loginMode === 'admin'
                   ? 'bg-[#00E676] text-[#05070A]'
-                  : 'text-slate-400 hover:text-white'
+                  : 'text-slate-300 hover:text-white'
               }`}
             >
               Admin Panel
@@ -499,7 +537,7 @@ export const AccessGate: React.FC<{ children: React.ReactNode }> = ({ children }
 
           <form onSubmit={handleLoginSubmit} className="space-y-3">
             <div>
-              <label className="block text-[11px] font-semibold text-slate-400 mb-1.5">
+              <label className="block text-[11px] font-semibold text-slate-300 mb-1.5">
                 {loginMode === 'admin' ? 'Kata Laluan Admin (ADMIN_KEY)' : 'Kod Access Key'}
               </label>
               <input
@@ -512,12 +550,12 @@ export const AccessGate: React.FC<{ children: React.ReactNode }> = ({ children }
                 placeholder={loginMode === 'admin' ? 'Masukkan ADMIN_KEY...' : 'Contoh: GOLD-XXXX-XXXX'}
                 autoComplete="off"
                 spellCheck={false}
-                className="w-full rounded-xl bg-[#05070A] border border-[#243142] focus:border-[#00E676] focus:outline-none px-3.5 py-2.5 text-sm font-mono text-white tracking-wider"
+                className="w-full rounded-xl bg-[#05070A]/75 border border-white/15 focus:border-[#00E676] focus:outline-none px-3.5 py-2.5 text-sm font-mono text-white tracking-wider"
               />
             </div>
 
             {errorMsg && (
-              <div className="flex items-start gap-2 rounded-xl bg-rose-500/10 border border-rose-500/35 px-3 py-2.5 text-xs text-rose-300">
+              <div className="flex items-start gap-2 rounded-xl bg-rose-500/15 border border-rose-500/40 px-3 py-2.5 text-xs text-rose-200">
                 <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{errorMsg}</span>
               </div>
@@ -526,7 +564,7 @@ export const AccessGate: React.FC<{ children: React.ReactNode }> = ({ children }
             <button
               type="submit"
               disabled={submitting || !keyInput.trim()}
-              className="w-full py-2.5 rounded-xl bg-[#00E676] hover:brightness-110 disabled:opacity-45 text-[#05070A] font-extrabold text-sm transition cursor-pointer flex items-center justify-center gap-2"
+              className="w-full py-2.5 rounded-xl bg-[#00E676] hover:brightness-110 disabled:opacity-45 text-[#05070A] font-extrabold text-sm transition cursor-pointer flex items-center justify-center gap-2 shadow-[0_0_24px_rgba(0,230,118,0.28)]"
             >
               <KeyRound className="w-4 h-4" />
               {submitting
@@ -537,7 +575,7 @@ export const AccessGate: React.FC<{ children: React.ReactNode }> = ({ children }
             </button>
           </form>
 
-          <div className="text-[11px] text-slate-500 text-center pt-2 border-t border-[#18202B] space-y-1">
+          <div className="text-[11px] text-slate-400 text-center pt-2 border-t border-white/10 space-y-1">
             <div>Dilindungi pengesahan pelayan masa nyata · Had tempoh &amp; peranti aktif.</div>
             <div>Tiada Access Key atau tempoh telah tamat? Sila hubungi Admin.</div>
           </div>
